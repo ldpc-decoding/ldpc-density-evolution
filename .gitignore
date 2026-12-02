@@ -1,8 +1,8 @@
 /Materials/
-/ldpc_protograph/ldpc_de_bec/analysis.ipynb
 
-/ldpc_protograph/*/data/*
-!/ldpc_protograph/*/data/.gitkeep
+/ldpc_protograph/*/data/**
+!/ldpc_protograph/*/data/**/
+!/ldpc_protograph/*/data/**/.gitkeep
 
 __pycache__/
 *.py[cod]
