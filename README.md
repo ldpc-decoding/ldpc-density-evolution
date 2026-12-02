@@ -25,14 +25,38 @@ python ldpc_protograph/ldpc_de_bec/generate_protograph.py
 
 | Параметр | Значение | По умолчанию |
 | --- | --- | ---: |
-| `K` | Число строк (проверочных узлов) | 4 |
-| `N` | Число столбцов (переменных узлов) | 8 |
-| `L` | Число единиц в каждом столбце, от `1` до `K` | 2 |
+| `K` | Число строк (проверочных узлов) | 5 |
+| `N` | Число столбцов (переменных узлов) | 10 |
+| `L` | Число единиц в каждом столбце, от `1` до `K` | 3 |
 
 С текущими параметрами скрипт создаёт файл
-`ldpc_protograph/ldpc_de_bec/data/peg_4x8_l2.txt`. Матрица сохраняется
-как текст с пробелами между элементами. Файл `.gitkeep` сохраняет каталог `data/`
-в репозитории. Сгенерированные данные остаются локально.
+`ldpc_protograph/ldpc_de_bec/data/protograph/peg_5x10_l3.txt`. Матрица сохраняется
+как текст с пробелами между элементами.
+
+### Подобрать протограф и сравнить кривые
+
+Для подбора и построения графиков установи зависимости BEC и Matplotlib.
+
+```sh
+python -m pip install -r ldpc_protograph/ldpc_de_bec/requirements.txt matplotlib
+python ldpc_protograph/ldpc_de_bec/optimize_protograph.py --rows 5 --cols 10
+```
+
+Когда в `data/protograph/` появятся `optimaz_5x10.txt` и `peg_5x10_l3.txt`,
+запусти ячейки [analisis_podb.ipynb](ldpc_protograph/ldpc_de_bec/analisis_podb.ipynb)
+сверху вниз. Для экспериментальной части нужен `g++` или `clang++` с поддержкой C++17.
+В [analysis.ipynb](ldpc_protograph/ldpc_de_bec/analysis.ipynb) имена исходных матриц
+также задаются в ячейке настроек.
+
+Пути ниже указаны относительно `ldpc_protograph/ldpc_de_bec/`. Файлы `.gitkeep`
+сохраняют структуру каталогов в Git. Матрицы, чекпоинты и результаты остаются локально.
+
+| Каталог | Содержимое |
+| --- | --- |
+| `data/protograph/` | Исходные и подобранные матрицы `.txt`, чекпоинты подбора `.npz` |
+| `data/theory/` | Теоретические кривые с двумя столбцами, `epsilon` и средней вероятностью стирания |
+| `data/experiment/` | Число масок и сумма остаточных стираний для каждого числа стёртых битов `k` |
+| `data/experiment/monte_carlo/` | Кривые, полученные прямым моделированием канала |
 
 ### Запустить Density Evolution
 
@@ -43,11 +67,11 @@ import numpy as np
 
 from ldpc_protograph.ldpc_de_bec.density_evolution import DensityEvolution
 
-H = np.loadtxt("ldpc_protograph/ldpc_de_bec/data/peg_4x8_l2.txt", ndmin=2)
+H = np.loadtxt("ldpc_protograph/ldpc_de_bec/data/protograph/peg_5x10_l3.txt", ndmin=2)
 de = DensityEvolution(epsilon=0.5, protograph=H, iterations=50)
 p, q = de.de()
 
-print(p.shape, q.shape)  # (4, 8) (4, 8)
+print(p.shape, q.shape)  # (5, 10) (5, 10)
 ```
 
 ## Входные данные и результаты DE
