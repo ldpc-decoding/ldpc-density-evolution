@@ -1,4 +1,5 @@
 /Materials/
+/docs/
 
 /ldpc_protograph/*/data/**
 !/ldpc_protograph/*/data/**/

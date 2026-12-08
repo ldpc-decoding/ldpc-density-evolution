@@ -7,7 +7,7 @@ Gallager A и B в двоичном симметричном канале (BSC).
 
 ## Быстрый старт
 
-Из корня проекта подключи сабмодули и установи NumPy. Генератор использует
+Из корня проекта подключи сабмодули и установи зависимости. Генератор использует
 реализацию PEG из сабмодуля `ldpc-for-flash-memory`.
 
 ```sh
@@ -103,20 +103,68 @@ print(p.shape, q.shape)  # (5, 10) (5, 10)
 ## Density Evolution для Gallager A и B в BSC
 
 ```python
+import torch
+
 from ldpc_protograph.ldpc_de_bsc.density_evolution import GallagerA, GallagerB
 
-H = [[0.5, 0.5], [0.5, 0.5]]
-print(GallagerA(H, tau=0.1, iterations=2).de())  # [0.1, 0.053, 0.04590625]
-print(GallagerB(H, tau=0.1, iterations=2).de())  # [0.1, 0.072, 0.06034375]
+H = torch.full((2, 2), 0.5, dtype=torch.float64, requires_grad=True)
+ber_a = GallagerA(H, tau=0.1, iterations=2).de()  # [0.1, 0.053, 0.04590625]
+ber_b = GallagerB(H, tau=0.1, iterations=2).de()  # [0.1, 0.072, 0.06034375]
+```
+
+Итоговый BER находится в `ber_a[-1]` или `ber_b[-1]`. Если веса заданы
+тензором с `requires_grad=True`, градиент по ним можно получить через PyTorch.
+
+```python
+gradient, = torch.autograd.grad(ber_a[-1], H)
 ```
 
 Каждый вес `H[c, v]` задаёт независимую вероятность присутствия ребра.
 `tau` — вероятность ошибки канала от `0` до `0.5`. Метод `de()` возвращает
-средний BER по символам после каждой из `iterations` итераций, начиная с
-`tau` до декодирования.
+тензор среднего BER по символам после каждой из `iterations` итераций,
+начиная с `tau` до декодирования. Списки и массивы NumPy можно передавать
+как раньше. Для вещественных тензоров сохраняются тип и устройство входа.
 
 Gallager A меняет принятый бит, если есть хотя бы одна присутствующая проверка
 и все присутствующие проверки с ним не согласны. Gallager B выбирает порог
 переключения с минимальной вероятностью ошибки среди значений от единицы до
 числа учитываемых рёбер с ненулевым весом. Изолированный символ сохраняет
 принятое значение в обоих случаях.
+
+У Gallager B градиент соответствует выбранному порогу при фиксированном
+наборе рёбер с положительным весом. В точках смены порога или набора рёбер
+эта зависимость может быть негладкой.
+
+### Поиск протографа методом basin-hopping с Adam
+
+В [basin_hopping.ipynb](ldpc_protograph/ldpc_de_bsc/basin_hopping.ipynb) можно
+задать начальную матрицу, число цепочек и параметры мутации и отжига. Все цепочки
+стартуют из лучшей пары весов и двоичной матрицы, найденной общим начальным
+запуском Adam. На каждом раунде переворачиваются случайные рёбра, затем Adam с
+проекцией весов на `[0, 1]` уточняет кандидата по логарифму BER релаксированной
+матрицы. Для решения о переходе используется BER двоичной матрицы. Лучший
+найденный протограф сохраняется отдельно от текущих состояний цепочек.
+
+Параметр `workers` задаёт число параллельных процессов. При `adam_steps=0`
+получается поиск с переворотами и отжигом без локального спуска. API доступен
+через `ldpc_protograph.ldpc_de_bsc.optimize_basin_hopping.optimize_protograph`.
+
+В [basin_hopping_logit.ipynb](ldpc_protograph/ldpc_de_bsc/basin_hopping_logit.ipynb)
+локальный Adam обновляет логиты рёбер, а DE получает веса через сигмоиду.
+Для этого варианта API принимает `parameterization="logit"`.
+
+### CLI-утилиты для BSC
+
+- **Оптимизация протографа градиентным спуском** (`optimize_protograph.py`):
+
+```sh
+python -m ldpc_protograph.ldpc_de_bsc.optimize_protograph path/to/protograph.txt \
+  --tau 0.045 --iterations 50 --steps 100 --output-dir data/optimization
+```
+
+- **Расчёт кривой BER по DE для двоичного протографа** (`ber_curve.py`, сохраняет TSV с колонками `tau`, `ber`, `n_iterations`):
+
+```sh
+python -m ldpc_protograph.ldpc_de_bsc.ber_curve path/to/protograph.txt \
+  --tau-range 0.020 0.066 --points 461 --iterations 50 --output data/ber_curve.tsv
+```
