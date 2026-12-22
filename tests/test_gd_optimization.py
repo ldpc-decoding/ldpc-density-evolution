@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from ldpc_protograph.ldpc_de_bsc.density_evolution import GallagerA
-from ldpc_protograph.ldpc_de_bsc.optimize_protograph import (
+from ldpc_protograph.ldpc_de_bsc.gallager_a.optimize_protograph import (
     _optimize_for_worker,
     main as cli_main,
     optimize_protograph,
@@ -42,13 +42,13 @@ class GdOptimizationTest(unittest.TestCase):
         self.assertEqual(result.steps_run, 5)
         self.assertAlmostEqual(result.last_learning_rate, 0.005, places=12)
 
-    def test_patience_stops_when_binary_ber_stalls(self):
+    def test_patience_stops_when_relaxed_ber_stalls(self):
         result = optimize_protograph(
             [[0.51, 0.51], [0.51, 0.51]],
             tau=0.1,
             iterations=2,
             steps=20,
-            learning_rate=1e-6,
+            learning_rate=1e-20,
             patience=2,
         )
 

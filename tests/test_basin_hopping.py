@@ -5,7 +5,7 @@ import torch
 
 from ldpc_protograph.ldpc_de_bsc._optimization import Candidate, LocalResult, minimize
 from ldpc_protograph.ldpc_de_bsc.density_evolution import GallagerA
-from ldpc_protograph.ldpc_de_bsc.optimize_basin_hopping import (
+from ldpc_protograph.ldpc_de_bsc.gallager_a.optimize_basin_hopping import (
     _mutate,
     _run_chain,
     optimize_protograph,
@@ -60,6 +60,16 @@ class BasinHoppingTest(unittest.TestCase):
         self.assertEqual(result.best_ber_history, [0.1, 0.1])
         self.assertIs(result.best, start)
 
+    def test_local_adam_continues_when_only_binary_ber_is_zero(self):
+        result = minimize(
+            [[0.6]], decoder=GallagerA, tau=0.1, iterations=1, adam_steps=3, learning_rate=0.1,
+        )
+
+        self.assertEqual(result.initial_binary_ber, 0.0)
+        self.assertGreater(result.initial_ber, 0.0)
+        self.assertLess(result.best.relaxed_ber, result.initial_ber)
+        self.assertEqual(result.best.adam_step, 3)
+
     def test_result_has_matching_matrices_and_ber(self):
         initial = np.random.default_rng(12).random((3, 5))
         result = optimize_protograph(
@@ -70,4 +80,4 @@ class BasinHoppingTest(unittest.TestCase):
         np.testing.assert_array_equal(best.binary, best.weights >= 0.5)
         self.assertAlmostEqual(best.binary_ber, GallagerA(best.binary, 0.042, 3).de()[-1].item())
         self.assertAlmostEqual(best.relaxed_ber, GallagerA(best.weights, 0.042, 3).de()[-1].item())
-        self.assertLessEqual(best.binary_ber, result.initial_binary_ber)
+        self.assertLessEqual(best.relaxed_ber, result.initial_ber)
