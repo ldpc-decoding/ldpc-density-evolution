@@ -135,36 +135,50 @@ Gallager A меняет принятый бит, если есть хотя бы
 наборе рёбер с положительным весом. В точках смены порога или набора рёбер
 эта зависимость может быть негладкой.
 
-### Поиск протографа методом basin-hopping с Adam
+### Оптимизация протографа для Gallager A (`ldpc_protograph/ldpc_de_bsc/gallager_a/`)
 
-В [basin_hopping.ipynb](ldpc_protograph/ldpc_de_bsc/basin_hopping.ipynb) можно
-задать начальную матрицу, число цепочек и параметры мутации и отжига. Все цепочки
-стартуют из лучшей пары весов и двоичной матрицы, найденной общим начальным
-запуском Adam. На каждом раунде переворачиваются случайные рёбра, затем Adam с
-проекцией весов на `[0, 1]` уточняет кандидата по логарифму BER релаксированной
-матрицы. Для решения о переходе используется BER двоичной матрицы. Лучший
-найденный протограф сохраняется отдельно от текущих состояний цепочек.
+Скрипты, блокноты и локальные результаты оптимизации для Gallager A вынесены в
+каталог [`ldpc_protograph/ldpc_de_bsc/gallager_a/`](ldpc_protograph/ldpc_de_bsc/gallager_a/):
+- [optimization.ipynb](ldpc_protograph/ldpc_de_bsc/gallager_a/optimization.ipynb) — градиентный спуск с `clip` по весам рёбер.
+- [basin_hopping.ipynb](ldpc_protograph/ldpc_de_bsc/gallager_a/basin_hopping.ipynb) — basin-hopping с локальным Adam и проекцией весов на `[0, 1]`.
+- [basin_hopping_logit.ipynb](ldpc_protograph/ldpc_de_bsc/gallager_a/basin_hopping_logit.ipynb) — basin-hopping с локальным Adam по логитам рёбер (`parameterization="logit"`).
+
+В блокнотах для basin-hopping можно задать начальную матрицу, число цепочек
+и параметры мутации и отжига. Все цепочки стартуют из лучшей пары весов и
+двоичной матрицы, найденной общим начальным запуском Adam. На каждом раунде
+переворачиваются случайные рёбра, затем Adam уточняет кандидата по логарифму BER
+релаксированной матрицы. Для решения о переходе используется BER двоичной
+матрицы. Лучший найденный протограф сохраняется отдельно от текущих состояний
+цепочек.
 
 Параметр `workers` задаёт число параллельных процессов. При `adam_steps=0`
 получается поиск с переворотами и отжигом без локального спуска. API доступен
-через `ldpc_protograph.ldpc_de_bsc.optimize_basin_hopping.optimize_protograph`.
-
-В [basin_hopping_logit.ipynb](ldpc_protograph/ldpc_de_bsc/basin_hopping_logit.ipynb)
-локальный Adam обновляет логиты рёбер, а DE получает веса через сигмоиду.
-Для этого варианта API принимает `parameterization="logit"`.
+через `ldpc_protograph.ldpc_de_bsc.gallager_a.optimize_basin_hopping.optimize_protograph`.
 
 ### CLI-утилиты для BSC
 
 - **Оптимизация протографа градиентным спуском** (`optimize_protograph.py`):
 
 ```sh
-python -m ldpc_protograph.ldpc_de_bsc.optimize_protograph path/to/protograph.txt \
+python -m ldpc_protograph.ldpc_de_bsc.gallager_a.optimize_protograph path/to/protograph.txt \
   --tau 0.045 --iterations 50 --steps 100 --output-dir data/optimization
 ```
 
 - **Расчёт кривой BER по DE для двоичного протографа** (`ber_curve.py`, сохраняет TSV с колонками `tau`, `ber`, `n_iterations`):
 
 ```sh
-python -m ldpc_protograph.ldpc_de_bsc.ber_curve path/to/protograph.txt \
+python -m ldpc_protograph.ldpc_de_bsc.gallager_a.ber_curve path/to/protograph.txt \
   --tau-range 0.020 0.066 --points 461 --iterations 50 --output data/ber_curve.tsv
+```
+
+### Оптимизация протографа для Gallager B (`ldpc_protograph/ldpc_de_bsc/gallager_b/`)
+
+Для Gallager B используется отдельный каталог [`ldpc_protograph/ldpc_de_bsc/gallager_b/`](ldpc_protograph/ldpc_de_bsc/gallager_b/):
+- [continuation_basin_hopping.ipynb](ldpc_protograph/ldpc_de_bsc/gallager_b/continuation_basin_hopping.ipynb) (и модуль `optimize_continuation_basin_hopping.py`) — basin-hopping с $\tau$-continuation и локальным Adam (основной оптимизатор для Gallager B).
+- `ber_curve.py` — CLI-утилита расчёта кривой BER по DE (`python -m ldpc_protograph.ldpc_de_bsc.gallager_b.ber_curve`).
+- [find_thresholds.ipynb](ldpc_protograph/ldpc_de_bsc/gallager_b/find_thresholds.ipynb) (и CLI `find_thresholds.py`) — подбор оптимальных порогов DE для готовой двоичной матрицы под целевой BER (`target_ber`, по умолчанию `1e-6`) или при заданном `tau`.
+
+```sh
+python -m ldpc_protograph.ldpc_de_bsc.gallager_b.find_thresholds path/to/protograph.txt \
+  --iterations 20 --target-ber 1e-6
 ```

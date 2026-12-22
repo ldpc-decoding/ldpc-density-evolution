@@ -4,9 +4,10 @@ from pathlib import Path
 
 import torch
 
-from ._gd_optimization import (
+from .._gd_optimization import (
     DECODERS as DECODERS,
     OptimizationResult as OptimizationResult,
+    _clip_weights,
     _numpy_result,
     _optimize_protograph,
     _round_weights as _round_weights,
@@ -15,12 +16,6 @@ from ._gd_optimization import (
 
 
 DEFAULT_OUTPUT = Path(__file__).resolve().parent / "data" / "optimization"
-
-
-def _clip_weights(weights):
-    with torch.no_grad():
-        weights.clamp_(0, 1)
-    return weights
 
 
 def optimize_protograph(protograph, **options):

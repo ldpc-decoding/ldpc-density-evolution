@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from ldpc_protograph.ldpc_de_bsc.ber_curve import main as cli_main
+from ldpc_protograph.ldpc_de_bsc.gallager_a.ber_curve import main as cli_main
 from ldpc_protograph.ldpc_de_bsc.density_evolution import GallagerA
 
 

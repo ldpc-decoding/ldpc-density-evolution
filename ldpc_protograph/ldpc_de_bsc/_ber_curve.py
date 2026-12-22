@@ -1,17 +1,16 @@
-"""Export the Gallager A density-evolution BER curve for a binary protograph."""
+"""Shared CLI helper for exporting density-evolution BER curves."""
 
 import argparse
 import csv
+import math
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from .density_evolution import GallagerA
 
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def _run_ber_curve_cli(decoder_cls, description):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument("protograph", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--tau-range", required=True, type=float, nargs=2, metavar=("START", "STOP"))
@@ -20,8 +19,14 @@ def main():
     args = parser.parse_args()
 
     start, stop = args.tau_range
-    if not 0 <= start < stop <= 0.5 or args.points < 2 or args.iterations < 1:
-        parser.error("Expected 0 <= START < STOP <= 0.5, at least two points and positive iterations")
+    if (
+        not math.isfinite(start)
+        or not math.isfinite(stop)
+        or not 0 <= start < stop <= 0.5
+        or args.points < 2
+        or args.iterations < 1
+    ):
+        parser.error("Expected finite 0 <= START < STOP <= 0.5, at least two points and positive iterations")
     if args.output.resolve() == args.protograph.resolve():
         parser.error("The output must differ from the input protograph")
     matrix = np.loadtxt(args.protograph, ndmin=2)
@@ -33,9 +38,5 @@ def main():
         writer = csv.writer(stream, delimiter="\t", lineterminator="\n")
         writer.writerow(("tau", "ber", "n_iterations"))
         for tau in np.linspace(start, stop, args.points):
-            ber = GallagerA(protograph, tau, args.iterations).de()[-1].item()
+            ber = decoder_cls(protograph, tau, args.iterations).de()[-1].item()
             writer.writerow((float(tau), ber, args.iterations))
-
-
-if __name__ == "__main__":
-    main()

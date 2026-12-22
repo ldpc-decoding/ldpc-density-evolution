@@ -1,10 +1,18 @@
 /Materials/
 /docs/
 
-/ldpc_protograph/*/data/**
-!/ldpc_protograph/*/data/**/
-!/ldpc_protograph/*/data/**/.gitkeep
+/ldpc_protograph/**/data/**
+!/ldpc_protograph/**/data/**/
+!/ldpc_protograph/**/data/**/.gitkeep
 
 __pycache__/
 *.py[cod]
+*.so
+*.dylib
+*.dll
+*.lib
+*.exp
+*.obj
+*.pdb
+.DS_Store
 .venv/
