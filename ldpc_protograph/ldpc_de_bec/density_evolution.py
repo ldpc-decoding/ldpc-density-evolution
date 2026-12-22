@@ -1,3 +1,10 @@
+"""Эволюция плотности для синхронного LDPC-декодера в канале со стираниями.
+
+Входящие сообщения независимы на дереве вычислений. Проверка отвечает стиранием,
+если неизвестен хотя бы один другой бит. Бит остаётся стёртым, если он стёрт
+в канале и ни одна соседняя проверка не восстановила его.
+"""
+
 import numpy as np
 
 
@@ -31,74 +38,94 @@ class DensityEvolution:
         self.iterations = int(iterations)
 
     def de(self, *, return_logs=False, return_edge_messages=False):
+        """Вернуть оценки битов на рёбрах и сообщения последней итерации."""
+        column_logs, checks, outgoing = self._log_de(np.array([self.epsilon]))
+        posterior = np.where(self.protograph > 0, column_logs[0], -np.inf)
+        results = [posterior, None if checks is None else checks[0]]
+        if return_edge_messages:
+            results.append(outgoing[0])
+        if return_logs:
+            return tuple(results)
+        with np.errstate(under="ignore"):
+            return tuple(None if array is None else np.exp(array) for array in results)
 
+    @classmethod
+    def erasure_curve(cls, protograph, epsilons, iterations=50, *, lift=1):
+        """Вернуть P(стирание бита) и приближение P(есть стирание в слове).
+
+        В слове по lift копий каждого столбца. При вычислении второй кривой
+        события остаточного стирания битов дополнительно считаются независимыми.
+        """
+        grid = np.asarray(epsilons, dtype=float)
+        if grid.ndim != 1 or grid.size == 0 or not np.all((0 <= grid) & (grid <= 1)):
+            raise ValueError("Ожидается непустая одномерная сетка ε в [0, 1]")
+        if (isinstance(lift, (bool, np.bool_)) or not isinstance(lift, (int, np.integer))
+                or lift < 1):
+            raise ValueError("Коэффициент расширения должен быть положительным целым")
+        model = cls(grid[0], protograph, iterations)
+        bit = np.empty_like(grid)
+        word = np.empty_like(grid)
+        # Ограничиваем объём памяти на одну группу значений ε.
+        batch = max(1, 1_000_000 // model.protograph.size)
+        for start in range(0, len(grid), batch):
+            part = slice(start, start + batch)
+            logs, _, _ = model._log_de(grid[part])
+            with np.errstate(under="ignore"):
+                bit[part] = np.exp(logs).mean(axis=1)
+                log_success = model._log1mexp(logs).sum(axis=1) * int(lift)
+                word[part] = -np.expm1(log_success)
+        return bit, word
+
+    def _log_de(self, epsilons):
+        # Оси сообщений: вероятность канала, проверка, бит.
         matrix = self.protograph
         edges = matrix > 0
         with np.errstate(divide="ignore"):
-            log_epsilon = np.log(self.epsilon)
+            channel = np.log(epsilons)[:, None, None]
             log_h = np.log(matrix)
-            log_one_minus_h = np.log1p(-matrix)
+            log_absent = np.log1p(-matrix)
 
-        log_x = np.full(edges.shape, -np.inf)
-        log_x[edges] = log_epsilon
-        log_p = log_x.copy()
-        log_messages = None
+        outgoing = np.where(edges, channel, -np.inf)
+        checks = None
+        # При t = 0 и для изолированных битов остаётся только канал.
+        posterior = np.broadcast_to(channel[:, 0], (len(epsilons), matrix.shape[1]))
+        incident = [np.flatnonzero(row) for row in edges]
         for _ in range(self.iterations):
-            # Шаг 1. CN -> VN: исключаем целевой символ j.
-            log_messages = np.full(edges.shape, -np.inf)
-            for i, j in zip(*np.nonzero(edges)):
-                neighbors = edges[i].copy()
-                neighbors[j] = False
-                incoming = log_h[i, neighbors] + log_x[i, neighbors]
-                if incoming.size == 0:
-                    continue  # Проверка степени 1 восстанавливает бит.
+            checks = np.full_like(outgoing, -np.inf)
+            for i, columns in enumerate(incident):
+                if len(columns) < 2:
+                    continue  # Проверка степени 1 всегда восстанавливает бит.
+                for j in columns:
+                    others = columns[columns != j]
+                    incoming = outgoing[:, i, others] + log_h[i, others]
+                    known = self._log1mexp(incoming)
+                    log_product = known.sum(axis=1)
+                    message = self._log1mexp(log_product)
+                    # Для очень малых вероятностей считаем сумму непересекающихся
+                    # событий «первое стирание у соседа k» в логарифмах.
+                    small = log_product > -np.log(2.0)
+                    if small.any():
+                        first = incoming[small]
+                        first[:, 1:] += np.cumsum(known[small, :-1], axis=1)
+                        message[small] = np.logaddexp.reduce(first, axis=1)
+                    checks[:, i, j] = np.minimum(message, 0.0)
 
-                complements = self._log1mexp(incoming)
-                log_product = complements.sum()
-                if log_product <= -np.log(2.0):
-                    log_messages[i, j] = self._log1mexp(log_product)
-                else:
-                    # Устойчивый расчёт 1 - произведение(1 - h_is * P_is).
-                    prefix = np.concatenate(([0.0], np.cumsum(complements[:-1])))
-                    log_messages[i, j] = min(
-                        0.0, np.logaddexp.reduce(incoming + prefix)
-                    )
-
-            # Шаг 2. Условное сообщение проверки: h*y + (1-h).
+            # Отсутствующее ребро даёт множитель 1. В оценку бита входят все проверки.
             with np.errstate(under="ignore"):
-                log_factors = np.logaddexp(log_h + log_messages, log_one_minus_h)
-            log_factors = np.minimum(log_factors, 0.0)
+                factors = np.minimum(np.logaddexp(log_absent, log_h + checks), 0.0)
+            posterior = channel[:, 0] + factors.sum(axis=1)
 
-            # Апостериорная оценка символа: все соседние проверки.
-            log_p_col = log_epsilon + log_factors.sum(axis=0)
-            log_p = np.full(edges.shape, -np.inf)
-            log_p[edges] = np.broadcast_to(log_p_col, edges.shape)[edges]
-
-            # Шаг 3. VN -> CN: исключаем целевую проверку i.
-            # Prefix/suffix корректны и при factor=0 (log_factor=-inf):
-            # при вычитании из общей суммы возникло бы -inf-(-inf)=nan.
-            prefix = np.zeros_like(log_factors)
-            suffix = np.zeros_like(log_factors)
-            prefix[1:, :] = np.cumsum(log_factors[:-1, :], axis=0)
-            suffix[:-1, :] = np.cumsum(log_factors[:0:-1, :], axis=0)[::-1, :]
-            log_x_next = log_epsilon + prefix + suffix
-            log_x = np.full(edges.shape, -np.inf)
-            log_x[edges] = log_x_next[edges]
-
-        if return_logs:
-            result = (log_p, log_messages)
-            return (*result, log_x) if return_edge_messages else result
-
-        with np.errstate(under="ignore"):
-            p = np.exp(log_p)
-            messages = None if log_messages is None else np.exp(log_messages)
-            if return_edge_messages:
-                return p, messages, np.exp(log_x)
-        return p, messages
+            # В ответе проверке исключаем её вклад. Суммы с двух сторон
+            # сохраняют точность при нулевых множителях и исключают -inf - (-inf).
+            above = np.zeros_like(factors)
+            below = np.zeros_like(factors)
+            above[:, 1:] = np.cumsum(factors[:, :-1], axis=1)
+            below[:, :-1] = np.cumsum(factors[:, :0:-1], axis=1)[:, ::-1]
+            outgoing = np.where(edges, channel + above + below, -np.inf)
+        return posterior, checks, outgoing
 
     @staticmethod
     def _log1mexp(x):
-        
         x = np.asarray(x, dtype=float)
         result = np.empty_like(x)
         small = x < -np.log(2.0)
@@ -106,3 +133,13 @@ class DensityEvolution:
             result[small] = np.log1p(-np.exp(x[small]))
             result[~small] = np.log(-np.expm1(x[~small]))
         return result
+
+
+def binary_log_ber(matrix, epsilon, iterations):
+    """Count each symbol once, including isolated variables."""
+    if not matrix.any():
+        return np.log(epsilon) - np.log(2)
+    logs, _ = DensityEvolution(epsilon, matrix, iterations).de(return_logs=True)
+    column_logs = logs.max(axis=0)
+    column_logs[~matrix.any(axis=0)] = np.log(epsilon)
+    return float(np.logaddexp.reduce(column_logs) - np.log(2 * matrix.shape[1]))
